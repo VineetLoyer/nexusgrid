@@ -1,0 +1,12 @@
+node_modules/
+**/node_modules/
+**/dist/
+**/target/
+.local/
+.venv/
+docs/screenshots/
+docs/diagrams/
+services/go/
+*.lock
+package-lock.json
+docs/.vitepress/cache/

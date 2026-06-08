@@ -1,0 +1,150 @@
+openapi: 3.1.0
+info:
+  title: NexusGrid management API
+  version: 1.0.0
+  description: Single-operator local infrastructure control plane. Distributed mutations require an operator token.
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /api/health:
+    get:
+      operationId: health
+      responses:
+        '200': { description: Runtime health and active run }
+  /api/overview:
+    get:
+      operationId: overview
+      responses:
+        '200': { description: Persisted fleet summary and bounded CPU history }
+  /api/nodes:
+    get:
+      operationId: nodes
+      responses:
+        '200': { description: Configured logical node read models }
+  /api/nodes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/nodeId'
+    get:
+      operationId: node
+      responses:
+        '200': { description: Node resource, policy and workload state }
+        '404': { description: Node not found }
+  /api/nodes/{id}/history:
+    parameters:
+      - $ref: '#/components/parameters/nodeId'
+    get:
+      operationId: history
+      parameters:
+        - in: query
+          name: minutes
+          schema: { type: integer, minimum: 1, maximum: 1440, default: 60 }
+        - in: query
+          name: metric
+          schema: { type: string, enum: [cpu_pct, memory_pct, network_bytes_sec], default: cpu_pct }
+      responses:
+        '200':
+          description: Minute-aggregated ordered points
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Point' } }
+        '400': { description: Invalid bounds or metric }
+  /api/nodes/{id}/intelligence:
+    parameters:
+      - $ref: '#/components/parameters/nodeId'
+    get:
+      operationId: intelligence
+      responses:
+        '200': { description: Versioned advisory result or null when unavailable }
+  /api/nodes/{id}/config:
+    parameters:
+      - $ref: '#/components/parameters/nodeId'
+    patch:
+      operationId: configure
+      security: [{ operator: [] }]
+      parameters:
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [config, expectedVersion]
+              properties:
+                expectedVersion: { type: integer, minimum: 1 }
+                config:
+                  type: object
+                  additionalProperties: false
+                  required: [reportingInterval, alertThreshold]
+                  properties:
+                    reportingInterval: { type: integer, minimum: 1, maximum: 60 }
+                    alertThreshold: { type: integer, minimum: 50, maximum: 100 }
+      responses:
+        '200': { description: Committed distributed policy operation }
+        '202': { description: Committed local policy operation }
+        '409': { description: Version or request-key conflict }
+  /api/nodes/{id}/operations:
+    parameters:
+      - $ref: '#/components/parameters/nodeId'
+    post:
+      operationId: deploy
+      security: [{ operator: [] }]
+      parameters:
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [image, replicas]
+              properties:
+                image: { type: string, enum: ['nginx:1.27-alpine'] }
+                replicas: { type: integer, minimum: 0, maximum: 3 }
+      responses:
+        '200': { description: Persisted intent; inspect status for completion }
+        '409': { description: Kubernetes unbound, conflicting key, or unresolved target operation }
+  /api/operations:
+    get:
+      operationId: operations
+      responses:
+        '200': { description: Most recent 100 operation records }
+  /api/operations/{id}:
+    get:
+      operationId: operation
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Persisted operation and verification reason }
+        '404': { description: Unknown operation }
+components:
+  securitySchemes:
+    operator:
+      {
+        type: http,
+        scheme: bearer,
+        description: Required for distributed mutations; local loopback policy edits require no token,
+      }
+  parameters:
+    nodeId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, pattern: '^node(0[1-9]|1[0-9]|20)$' }
+    idempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 128 }
+  schemas:
+    Point:
+      type: object
+      required: [time, value]
+      properties:
+        time: { type: string, format: date-time }
+        value: { type: number }

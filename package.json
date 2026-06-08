@@ -1,0 +1,35 @@
+{
+  "name": "nexusgrid",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "workspaces": [
+    "apps/control-plane"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "start": "node services/local/server.mjs",
+    "build": "npm run build --workspace apps/control-plane",
+    "typecheck": "npm run typecheck --workspace apps/control-plane",
+    "test": "node --test tests/*.test.mjs",
+    "test:ui": "playwright test",
+    "check": "npm run typecheck && npm run test && npm run build",
+    "screenshots": "playwright test tests/ui/screenshots.spec.ts",
+    "benchmark": "node scripts/benchmark.mjs",
+    "docs": "vitepress dev docs --host 127.0.0.1",
+    "docs:build": "vitepress build docs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "prettier": "3.10.3",
+    "vitepress": "1.6.4"
+  },
+  "overrides": {
+    "vitepress": {
+      "vite": "6.4.6"
+    }
+  }
+}
