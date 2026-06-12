@@ -1,0 +1,35 @@
+server:
+  port: 8082
+spring:
+  datasource:
+    url: ${JDBC_URL:jdbc:postgresql://localhost:5432/nexusgrid}
+    username: ${DB_USER:nexusgrid}
+    password: ${DB_PASSWORD:nexusgrid}
+    hikari:
+      maximum-pool-size: 6
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    consumer:
+      group-id: nexusgrid-persistence-v1
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        max.poll.records: 100
+        max.poll.interval.ms: 300000
+    listener:
+      ack-mode: manual_immediate
+      concurrency: 3
+      observation-enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
