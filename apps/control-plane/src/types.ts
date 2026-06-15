@@ -1,0 +1,54 @@
+export type Point = { time: string; value: number };
+export type Node = {
+  id: string;
+  name: string;
+  region: string;
+  role: string;
+  cpu: number | null;
+  memory: number | null;
+  network: number | null;
+  lastSeen: string | null;
+  ageSeconds: number | null;
+  status: 'healthy' | 'warning' | 'stale';
+  workload: { status: string; image: string | null; replicas: number | null };
+  config: { reportingInterval: number; alertThreshold: number };
+  configVersion: number;
+  source: string;
+};
+export type Overview = {
+  runId: string;
+  mode: string;
+  now: string;
+  nodes: number;
+  healthy: number;
+  warnings: number;
+  stale: number;
+  meanCpu: number | null;
+  totalEvents: number;
+  eventsPerSecond: number;
+  commitP95Ms: number | null;
+  latencyBoundary: string;
+  history: Point[];
+  services: { name: string; state: string }[];
+};
+export type Intelligence = {
+  modelVersion: string;
+  windowEnd: string;
+  calculatedAt: string;
+  horizonMinutes: number;
+  forecast: number;
+  anomalyScore: number;
+  completeness: number;
+  kind: string;
+  points: Point[];
+};
+export type Operation = {
+  id: string;
+  nodeId: string;
+  status: string;
+  kind: string;
+  desired: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  reason: string;
+};
