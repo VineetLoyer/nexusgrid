@@ -1,0 +1,161 @@
+name: nexusgrid
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment: { POSTGRES_USER: nexusgrid, POSTGRES_PASSWORD: nexusgrid, POSTGRES_DB: nexusgrid }
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    ports: ['127.0.0.1:5432:5432']
+    healthcheck:
+      { test: ['CMD-SHELL', 'pg_isready -U nexusgrid'], interval: 5s, timeout: 3s, retries: 20 }
+    mem_limit: 512m
+  mosquitto:
+    image: eclipse-mosquitto:2.0.21
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt-data:/mosquitto/data
+    ports: ['127.0.0.1:1883:1883']
+    mem_limit: 128m
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+    volumes: ['kafka-data:/var/lib/kafka/data']
+    ports: ['127.0.0.1:19092:19092']
+    healthcheck:
+      {
+        test:
+          [
+            'CMD-SHELL',
+            '/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1',
+          ],
+        interval: 10s,
+        timeout: 10s,
+        retries: 20,
+      }
+    mem_limit: 1g
+  topics:
+    image: apache/kafka:3.9.0
+    depends_on: { kafka: { condition: service_healthy } }
+    entrypoint: ['/bin/bash', '-ec']
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic telemetry.raw --partitions 6 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic telemetry.quarantine --partitions 1 --replication-factor 1
+  gateway:
+    build: { context: ./services/go, args: { SERVICE: gateway } }
+    environment: { MQTT_BROKER: 'tcp://mosquitto:1883', KAFKA_BROKERS: 'kafka:9092' }
+    depends_on:
+      {
+        topics: { condition: service_completed_successfully },
+        mosquitto: { condition: service_started },
+      }
+    restart: on-failure
+    mem_limit: 256m
+  agent:
+    build: { context: ./services/go, args: { SERVICE: agent } }
+    environment:
+      {
+        MQTT_BROKER: 'tcp://mosquitto:1883',
+        RUN_ID: 'run01',
+        SPOOL_PATH: '/data/spool',
+        CHECKPOINT_PATH: '/data/checkpoint.json',
+      }
+    volumes: ['agent-data:/data']
+    depends_on: [gateway]
+    restart: on-failure
+    mem_limit: 128m
+  processor:
+    build: ./services/processor
+    environment:
+      JDBC_URL: jdbc:postgresql://postgres:5432/nexusgrid
+      KAFKA_BROKERS: kafka:9092
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      {
+        postgres: { condition: service_healthy },
+        topics: { condition: service_completed_successfully },
+      }
+    ports: ['127.0.0.1:8082:8082']
+    mem_limit: 512m
+  management:
+    build: { context: ./services/go, args: { SERVICE: management } }
+    environment:
+      DATABASE_URL: postgres://nexusgrid:nexusgrid@postgres:5432/nexusgrid?sslmode=disable
+      RUN_ID: run01
+      HOST: 0.0.0.0
+      OPERATOR_TOKEN: ${OPERATOR_TOKEN:-local-operator-change-before-network-use}
+      KUBERNETES_ENABLED: 'false'
+      MODEL_VERSION: resource-v1
+    depends_on: { postgres: { condition: service_healthy } }
+    mem_limit: 256m
+  intelligence:
+    build: ./services/intelligence
+    environment:
+      {
+        DATABASE_URL: 'postgres://nexusgrid:nexusgrid@postgres:5432/nexusgrid',
+        RUN_ID: run01,
+        OMP_NUM_THREADS: '2',
+      }
+    depends_on: { postgres: { condition: service_healthy } }
+    ports: ['127.0.0.1:8000:8000']
+    mem_limit: 1g
+  control-plane:
+    build: { context: ., dockerfile: apps/control-plane/Dockerfile }
+    ports: ['127.0.0.1:8080:8080']
+    depends_on: [management]
+    mem_limit: 128m
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    profiles: [observability]
+    volumes:
+      [
+        './infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro',
+        './infrastructure/observability/alerts.yml:/etc/prometheus/alerts.yml:ro',
+      ]
+    ports: ['127.0.0.1:9090:9090']
+    mem_limit: 256m
+  grafana:
+    image: grafana/grafana:11.6.0
+    profiles: [observability]
+    environment:
+      {
+        GF_SECURITY_ADMIN_USER: nexusgrid,
+        GF_SECURITY_ADMIN_PASSWORD: local-observer,
+        GF_USERS_ALLOW_SIGN_UP: 'false',
+      }
+    volumes: ['./infrastructure/observability/grafana:/etc/grafana/provisioning:ro']
+    ports: ['127.0.0.1:3000:3000']
+    mem_limit: 256m
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.122.1
+    profiles: [observability]
+    command: ['--config=/etc/otelcol/config.yml']
+    volumes: ['./infrastructure/observability/otel-collector.yml:/etc/otelcol/config.yml:ro']
+    depends_on: [jaeger]
+    mem_limit: 192m
+  jaeger:
+    image: jaegertracing/all-in-one:1.67.0
+    profiles: [observability]
+    ports: ['127.0.0.1:16686:16686']
+    mem_limit: 256m
+volumes:
+  postgres-data:
+  kafka-data:
+  mqtt-data:
+  agent-data:

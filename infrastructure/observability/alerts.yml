@@ -1,0 +1,18 @@
+groups:
+  - name: nexusgrid
+    rules:
+      - alert: GatewayQueuePressure
+        expr: nexusgrid_gateway_inflight > 48
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: 'Gateway inflight queue exceeds 75 percent' }
+      - alert: ProcessorUnavailable
+        expr: up{job="processor"} == 0
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: 'Persistence processor cannot be scraped' }
+      - alert: GatewayRetries
+        expr: rate(nexusgrid_gateway_retries_total[1m]) > 1
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: 'Kafka publication retries are increasing' }

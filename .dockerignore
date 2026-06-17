@@ -1,0 +1,11 @@
+.git
+.local
+.venv
+**/node_modules
+**/dist
+**/target
+**/__pycache__
+docs/screenshots
+reports
+models
+.env

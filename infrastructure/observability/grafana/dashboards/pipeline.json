@@ -1,0 +1,54 @@
+{
+  "title": "NexusGrid | Pipeline health",
+  "uid": "nexusgrid-pipeline",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Gateway handoffs / second",
+      "type": "timeseries",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "rate(nexusgrid_gateway_handoffs_total[1m])", "legendFormat": "handoffs/s" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Bounded inflight work",
+      "type": "timeseries",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [{ "expr": "nexusgrid_gateway_inflight", "legendFormat": "inflight" }]
+    },
+    {
+      "id": 3,
+      "title": "Persistence outcomes",
+      "type": "timeseries",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(nexusgrid_processor_events_total[1m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Ingestion p95 / seconds",
+      "type": "timeseries",
+      "datasource": { "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95,sum by(le)(rate(nexusgrid_ingestion_duration_seconds_bucket[5m])))",
+          "legendFormat": "gateway handoff p95"
+        }
+      ]
+    }
+  ]
+}
